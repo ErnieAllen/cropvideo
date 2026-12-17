@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Crop Video
+GenericName=Video Cropper
+Comment=Crop, rotate, flip and trim-free frame stepping for videos
+Exec=/home/eallen/.local/bin/cropvideo %f
+Icon=cropvideo
+Terminal=false
+Categories=AudioVideo;Video;
+StartupWMClass=cropvideo
+MimeType=video/mp4;video/x-matroska;video/quicktime;video/webm;video/x-msvideo;
+NoDisplay=false

@@ -1,0 +1,4 @@
+PySide6-Essentials==6.12.1
+av==15.1.0
+numpy==2.2.6
+pytest

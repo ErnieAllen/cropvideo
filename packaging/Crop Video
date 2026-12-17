@@ -1,0 +1,51 @@
+#!/bin/bash
+# Nautilus script: Crop > Crop Video
+# Opens Crop Video on the selected video. If a folder is selected, opens the first
+# video in it (Files sort order). With nothing selected, uses the folder Files is showing.
+
+paths=()
+while IFS= read -r line; do
+  [ -n "$line" ] && paths+=("$line")
+done <<< "$NAUTILUS_SCRIPT_SELECTED_FILE_PATHS"
+
+if [ ${#paths[@]} -eq 0 ] && [ $# -gt 0 ]; then
+  for a in "$@"; do paths+=("$(realpath -- "$a" 2>/dev/null || printf '%s' "$a")"); done
+fi
+
+if [ ${#paths[@]} -eq 0 ] && [ -n "$NAUTILUS_SCRIPT_CURRENT_URI" ]; then
+  cur=$(/usr/bin/python3 -c 'import sys, urllib.parse as u; p = u.urlparse(sys.argv[1]); print(u.unquote(p.path) if p.scheme == "file" else "")' "$NAUTILUS_SCRIPT_CURRENT_URI")
+  [ -n "$cur" ] && paths+=("$cur")
+fi
+
+target="${paths[0]}"
+if [ -n "$target" ] && [ -d "$target" ]; then
+  first=$(/usr/bin/python3 - "$target" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.expanduser("~/.local/opt/cropvideo"))
+folder = sys.argv[1]
+try:
+    import cropvideo
+    files = cropvideo.list_videos(folder)
+except Exception:
+    exts = (".mp4", ".mkv", ".mov", ".m4v", ".webm", ".avi", ".ts", ".mts", ".wmv", ".flv")
+    files = sorted(os.path.join(folder, n) for n in os.listdir(folder)
+                   if n.lower().endswith(exts) and os.path.isfile(os.path.join(folder, n)))
+print(files[0] if files else "")
+PY
+)
+  target="$first"
+fi
+
+launcher="$HOME/.local/bin/cropvideo"
+
+# Test hook: record what would be launched instead of opening the window.
+if [ -n "$CROP_DRY_RUN" ]; then
+  printf '%s\n' "$launcher" "$target" > "${CROP_DRY_RUN_OUT:-/dev/stdout}"
+  exit 0
+fi
+
+if [ -n "$target" ]; then
+  exec systemd-run --user --quiet --collect -- "$launcher" "$target"
+else
+  notify-send "Crop Video" "No video found to open." 2>/dev/null
+fi

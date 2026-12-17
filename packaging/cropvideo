@@ -1,0 +1,5 @@
+#!/bin/bash
+# Crop Video launcher. The xdgdesktopportal Qt theme gives the native GNOME Save As / Open dialogs.
+export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+unset LD_LIBRARY_PATH
+exec "$HOME/.local/opt/cropvideo/venv/bin/python" "$HOME/.local/opt/cropvideo/cropvideo.py" "$@"
