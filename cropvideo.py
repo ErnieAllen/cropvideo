@@ -741,6 +741,7 @@ def verify_output(src_info, dst, expect_w, expect_h):
 class Canvas(QWidget):
     HIT = 8
     DRAG_START = 4   # px of movement before a drag outside crop mode starts crop mode
+    FIT_MARGIN = 16  # px of dark margin left around the frame when fitted, so a crop can start outside it
 
     def __init__(self, win):
         super().__init__()
@@ -752,7 +753,8 @@ class Canvas(QWidget):
         self.box = None          # [x0, y0, x1, y1] in original image pixels
         self.drag = None
         self.last_pos = None
-        self.pending = None      # press outside crop mode: (widget pos, image anchor)
+        # press outside crop mode: (widget pos, image anchor, started outside the frame)
+        self.pending = None
         self._cache = None
         # zoom: None = fit to window; otherwise absolute scale (widget px per image px)
         self.zoom = None
@@ -794,10 +796,15 @@ class Canvas(QWidget):
         self._cache = None
         self.update()
 
+    def fit_margin(self):
+        # never let the margin eat the whole viewport (tiny windows)
+        return max(0.0, min(float(self.FIT_MARGIN), (min(self.width(), self.height()) - 8) / 2.0))
+
     def fit_scale(self):
         if not self.iw:
             return 1.0
-        return min(1.0, self.width() / self.iw, self.height() / self.ih)
+        m = self.fit_margin()
+        return min(1.0, (self.width() - 2 * m) / self.iw, (self.height() - 2 * m) / self.ih)
 
     def scale(self):
         if not self.iw:
@@ -960,8 +967,9 @@ class Canvas(QWidget):
             return
         if not self.crop_mode:
             # remember the press; crop mode starts only if the mouse is dragged
-            if self.on_image(p):
-                self.pending = (QPointF(p), self.to_img(p))
+            # (a press outside the frame anchors the crop on the nearest edge and waits
+            # until the drag actually enters the frame)
+            self.pending = (QPointF(p), self.to_img(p), not self.on_image(p))
             return
         pt = self.to_img(p)
         h = self.hit(p)
@@ -971,7 +979,7 @@ class Canvas(QWidget):
         elif h:
             self.drag = {"mode": "resize", "h": h, "box0": list(self.box)}
         else:
-            self.drag = {"mode": "new", "anchor": pt, "h": None}
+            self.drag = {"mode": "new", "anchor": pt, "h": None, "outside": not self.on_image(p)}
             self.box = None
         self.update_cursor(p)
         self.update()
@@ -979,9 +987,11 @@ class Canvas(QWidget):
     def move(self, p, shift=False):
         self.last_pos = p
         if self.pending is not None:
-            p0, anchor = self.pending
+            p0, anchor, outside = self.pending
             if max(abs(p.x() - p0.x()), abs(p.y() - p0.y())) < self.DRAG_START:
                 return
+            if outside and not self.on_image(p):
+                return           # started outside the frame: wait until the drag enters it
             self.pending = None
             self.crop_mode = True
             self.box = None
@@ -993,7 +1003,14 @@ class Canvas(QWidget):
             return
         pt = self.to_img(p)
         if d["mode"] == "new":
-            self.box = self.rect_from(d["anchor"], pt, shift)
+            if d.get("outside"):
+                if not self.on_image(p):
+                    self.box = None      # still outside the frame: no rectangle yet
+                else:
+                    d["outside"] = False
+                    self.box = self.rect_from(d["anchor"], pt, shift)
+            else:
+                self.box = self.rect_from(d["anchor"], pt, shift)
         elif d["mode"] == "move":
             b0 = d["box0"]
             w, h = b0[2] - b0[0], b0[3] - b0[1]

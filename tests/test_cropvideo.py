@@ -1009,3 +1009,171 @@ def test_tmcd_trim_save_as(tmcd_dir):
     assert not _has_tmcd(target)
     assert abs(float(v["duration"]) - 31 / 24.0) < 0.02
     w.close()
+
+
+
+# ------------------------------------------------------------------ edge-start cropping
+def _irect(c):
+    ox, oy = c.origin()
+    s = c.scale()
+    return ox, oy, ox + c.iw * s, oy + c.ih * s
+
+
+def _wp(w, x, y):
+    return w.canvas.to_wid(x, y).toPoint()
+
+
+def _vdrag(w, a, b, mods=Qt.NoModifier):
+    mouse(w, QEvent.MouseButtonPress, a, mods=mods)
+    mouse(w, QEvent.MouseMove, QPoint((a.x() + b.x()) // 2, (a.y() + b.y()) // 2), mods=mods)
+    mouse(w, QEvent.MouseMove, b, mods=mods)
+    mouse(w, QEvent.MouseButtonRelease, b, mods=mods)
+
+
+@pytest.fixture(scope="session")
+def shapes(clips):
+    d = os.path.join(BASE, "shapes")
+    os.makedirs(d, exist_ok=True)
+    for name, size in (("tall.mp4", "360x640"), ("square.mp4", "480x480")):
+        p = os.path.join(d, name)
+        if not os.path.exists(p):
+            make_clip(p, frames=12, size=size, audio=False)
+    return d
+
+
+def _outside_points(c):
+    x0, y0, x1, y1 = _irect(c)
+    cx, cy = int((x0 + x1) / 2), int((y0 + y1) / 2)
+    pts = {
+        "top": QPoint(cx, int(y0 / 2)),
+        "bottom": QPoint(cx, int((y1 + c.height()) / 2)),
+        "left": QPoint(int(x0 / 2), cy),
+        "right": QPoint(int((x1 + c.width()) / 2), cy),
+    }
+    for k, p in pts.items():
+        assert not c.on_image(QPointF(p)), (k, p)
+    return pts
+
+
+def test_fit_leaves_margin_around_tall_and_square_frames(shapes):
+    for name in ("tall.mp4", "square.mp4"):
+        w = mkwin(os.path.join(shapes, name))
+        c = w.canvas
+        assert c.zoom is None
+        x0, y0, x1, y1 = _irect(c)
+        m = c.FIT_MARGIN
+        assert y0 >= m - 0.01 and c.height() - y1 >= m - 0.01, (name, y0, y1, c.height())
+        assert x0 >= m - 0.01 and c.width() - x1 >= m - 0.01, (name, x0, x1, c.width())
+        wheel(w, QPoint(c.width() // 2, c.height() // 2), 1)
+        assert c.zoom is not None
+        QTest.keyClick(w, Qt.Key_0)
+        assert c.zoom is None and abs(_irect(c)[1] - y0) < 1e-6
+        QTest.keyClick(w, Qt.Key_F)
+        assert c.zoom is None and abs(_irect(c)[1] - y0) < 1e-6
+        w.resize(800, 600)
+        QApplication.processEvents()
+        x0, y0, x1, y1 = _irect(c)
+        assert y0 >= m - 0.01 and c.height() - y1 >= m - 0.01, (y0, y1, c.height())
+        assert not c.can_pan()
+        w.close()
+
+
+def test_drag_from_outside_frame_starts_crop_on_edge(shapes):
+    for side in ("top", "bottom", "left", "right"):
+        w = mkwin(os.path.join(shapes, "tall.mp4"))
+        c = w.canvas
+        assert not c.crop_mode
+        start = _outside_points(c)[side]
+        inside = _wp(w, c.iw // 2 + 60, c.ih // 2 + 80)
+        mouse(w, QEvent.MouseButtonPress, start)
+        assert not c.crop_mode and c.box is None
+        if side == "top":
+            mid = QPoint(start.x(), start.y() + 2)
+        elif side == "bottom":
+            mid = QPoint(start.x(), start.y() - 2)
+        elif side == "left":
+            mid = QPoint(start.x() + 2, start.y())
+        else:
+            mid = QPoint(start.x() - 2, start.y())
+        mouse(w, QEvent.MouseMove, mid)
+        assert not c.crop_mode and c.box is None, side
+        mouse(w, QEvent.MouseMove, inside)
+        assert c.crop_mode and c.box is not None, side
+        mouse(w, QEvent.MouseButtonRelease, inside)
+        b = c.box
+        if side == "top":
+            assert b[1] == 0, b
+        elif side == "bottom":
+            assert b[3] == c.ih, b
+        elif side == "left":
+            assert b[0] == 0, b
+        else:
+            assert b[2] == c.iw, b
+        assert b[2] > b[0] and b[3] > b[1]
+        w.close()
+
+
+def test_click_or_drag_wholly_outside_frame_does_nothing(shapes):
+    w = mkwin(os.path.join(shapes, "tall.mp4"))
+    c = w.canvas
+    pts = _outside_points(c)
+    mouse(w, QEvent.MouseButtonPress, pts["top"])
+    mouse(w, QEvent.MouseButtonRelease, pts["top"])
+    assert not c.crop_mode and c.box is None
+    x0, y0, x1, y1 = _irect(c)
+    corner = QPoint(int(x0 / 2), int(y0 / 2))
+    mouse(w, QEvent.MouseButtonPress, pts["top"])
+    mouse(w, QEvent.MouseMove, QPoint(pts["top"].x() - 30, pts["top"].y()))
+    mouse(w, QEvent.MouseMove, corner)
+    mouse(w, QEvent.MouseButtonRelease, corner)
+    assert not c.crop_mode and c.box is None
+    _vdrag(w, pts["bottom"], _wp(w, c.iw // 2 + 60, c.ih // 2))
+    assert c.crop_mode and c.box is not None and c.box[3] == c.ih, c.box
+    w.close()
+
+
+def test_crop_mode_new_box_from_outside_waits_for_frame(shapes):
+    w = mkwin(os.path.join(shapes, "tall.mp4"))
+    c = w.canvas
+    QTest.keyClick(w, Qt.Key_C)
+    assert c.crop_mode
+    pts = _outside_points(c)
+    x0, y0, x1, y1 = _irect(c)
+    mouse(w, QEvent.MouseButtonPress, pts["top"])
+    assert c.box is None
+    mouse(w, QEvent.MouseMove, QPoint(pts["top"].x() + 60, pts["top"].y()))
+    assert c.box is None
+    mouse(w, QEvent.MouseMove, QPoint(int(x0 / 2), int(y0 + 50)))
+    assert c.box is None
+    tgt = _wp(w, c.iw // 2 + 60, c.ih // 3)
+    mouse(w, QEvent.MouseMove, tgt)
+    assert c.box is not None and c.box[1] == 0, c.box
+    mouse(w, QEvent.MouseButtonRelease, tgt)
+    assert c.box[1] == 0
+    mouse(w, QEvent.MouseButtonPress, pts["right"])
+    assert c.box is None
+    tgt = _wp(w, c.iw // 3, c.ih // 2 + 80)
+    mouse(w, QEvent.MouseMove, tgt)
+    assert c.box is not None and c.box[2] == c.iw, c.box
+    mouse(w, QEvent.MouseButtonRelease, tgt)
+    mouse(w, QEvent.MouseButtonPress, pts["left"])
+    mouse(w, QEvent.MouseMove, QPoint(pts["left"].x(), pts["left"].y() + 40))
+    mouse(w, QEvent.MouseButtonRelease, QPoint(pts["left"].x(), pts["left"].y() + 40))
+    assert c.box is None and c.crop_mode
+    w.close()
+
+
+def test_shift_drag_from_above_frame_square(shapes):
+    w = mkwin(os.path.join(shapes, "tall.mp4"))
+    c = w.canvas
+    start = _outside_points(c)["top"]
+    _vdrag(w, start, _wp(w, c.iw // 2 + 80, 200), mods=Qt.ShiftModifier)
+    assert c.crop_mode and c.box is not None
+    b = c.box
+    assert b[1] == 0 and b[2] - b[0] == b[3] - b[1] and b[2] - b[0] > 10, b
+    QTest.keyClick(w, Qt.Key_Escape)
+    QTest.keyClick(w, Qt.Key_C)
+    _vdrag(w, _outside_points(c)["bottom"], _wp(w, c.iw // 2, c.ih - 150), mods=Qt.ShiftModifier)
+    b = c.box
+    assert b is not None and b[3] == c.ih and b[2] - b[0] == b[3] - b[1], b
+    w.close()
