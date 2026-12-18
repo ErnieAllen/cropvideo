@@ -527,21 +527,27 @@ def build_filters(rotation, ops, trim=None):
 
 
 # ------------------------------------------------------------ export
-TMP_PREFERRED = "/media/eallen/writable/data/_tmp_cropvideo"
-
-
 def tmp_dir():
-    d = TMP_PREFERRED
-    root = "/media/eallen/writable/data"
-    try:
-        if os.path.isdir(root) and os.access(root, os.W_OK):
+    """Folder for the temporary export file.
+
+    CROPVIDEO_TMPDIR, if set, names the folder to use (handy when the system temp
+    folder is on a small disk).  Otherwise the standard system temp folder is used:
+    tempfile.gettempdir(), which honours $TMPDIR / $TEMP / $TMP and falls back to /tmp.
+    If the chosen folder can't be created or written, the system temp folder is used.
+    """
+    candidates = []
+    custom = os.environ.get("CROPVIDEO_TMPDIR")
+    if custom:
+        candidates.append(os.path.expanduser(custom))
+    candidates.append(os.path.join(tempfile.gettempdir(), "cropvideo"))
+    for d in candidates:
+        try:
             os.makedirs(d, exist_ok=True)
-            return d
-    except OSError:
-        pass
-    d = os.path.join(tempfile.gettempdir(), "_tmp_cropvideo")
-    os.makedirs(d, exist_ok=True)
-    return d
+            if os.access(d, os.W_OK):
+                return d
+        except OSError:
+            pass
+    return tempfile.gettempdir()
 
 
 _NVENC_OK = None

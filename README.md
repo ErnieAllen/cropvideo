@@ -67,8 +67,14 @@ Edits (crop, rotate, flip, and optional In/Out trim) are previewed on the curren
 The video is re-encoded with `h264_nvenc -preset p7 -tune hq -cq 18` (falls back to libx264;
 VP9 for .webm; HEVC for 10-bit sources). Untrimmed saves copy audio bit-identically;
 trimmed saves trim and re-encode audio to AAC (Opus for .webm) so start and end align cleanly.
-Rotation metadata is baked into the pixels. The result is written to a temp file on the writable drive,
+Rotation metadata is baked into the pixels. The result is written to a temp file,
 verified with ffprobe (dimensions, frame count, audio, no leftover rotation), copied
 next to the target, verified again, and swapped in atomically.
-Temp files: `/media/eallen/writable/data/_tmp_cropvideo/` (or /tmp if that drive is not mounted).
+Temp files: the standard system temp folder (`$TMPDIR`, or `/tmp` if it is unset), in a
+`cropvideo/` subfolder. Set `CROPVIDEO_TMPDIR` to use a different folder, for example on a
+larger drive when the system temp folder is on a small disk; if that folder can't be used,
+the system temp folder is used instead.
+Tests: `CROPVIDEO_TEST_DIR` chooses where the test clips are generated (default `$TMPDIR/_cropvideo_test`),
+and `CROPVIDEO_TMCD_SAMPLE` can point the timecode tests at a real clip with a `tmcd` track
+(by default they synthesise one).
 Preview playback is silent.

@@ -1,10 +1,12 @@
 """Crop Video automated tests.  Run:  QT_QPA_PLATFORM=offscreen ./venv/bin/python -m pytest tests
-Test clips are generated in CROPVIDEO_TEST_DIR (default /media/eallen/writable/data/_tmp_cropvideo_test)."""
+Test clips are generated in CROPVIDEO_TEST_DIR (default: a _cropvideo_test folder in the
+system temp dir, i.e. $TMPDIR or /tmp)."""
 import glob
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -18,9 +20,7 @@ from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 import cropvideo as cv
 
-BASE = os.environ.get("CROPVIDEO_TEST_DIR", "/media/eallen/writable/data/_tmp_cropvideo_test")
-if not os.path.isdir(os.path.dirname(BASE)):
-    BASE = "/workspace/cropvideo/_tmp_cropvideo_test"
+BASE = os.environ.get("CROPVIDEO_TEST_DIR") or os.path.join(tempfile.gettempdir(), "_cropvideo_test")
 _N = [0]
 
 
@@ -898,15 +898,13 @@ def test_export_trim_save_as_and_silent(clips):
 
 
 # ------------------------------------------------------------------ tmcd timecode tracks
-CLAUDIA = "/home/eallen/Videos/claudia"
-
-
 def _tmcd_source(clips, d):
-    """A clip carrying a QuickTime tmcd timecode track.  Prefer a copy of Ernest's
-    motive.mp4 (read only); otherwise synthesise one with ffmpeg 4.x if possible."""
-    real = os.path.join(CLAUDIA, "motive.mp4")
-    dst = os.path.join(d, "motive.mp4")
-    if os.path.isfile(real):
+    """A clip carrying a QuickTime tmcd timecode track.  Uses a copy of the file named by
+    CROPVIDEO_TMCD_SAMPLE if that variable is set; otherwise synthesises one with ffmpeg
+    (-timecode writes a tmcd track in MP4/MOV)."""
+    real = os.environ.get("CROPVIDEO_TMCD_SAMPLE", "")
+    dst = os.path.join(d, "tmcd_sample.mp4")
+    if real and os.path.isfile(real):
         shutil.copy(real, dst)
     else:
         make_clip(dst, frames=89, audio=True)
@@ -999,7 +997,7 @@ def test_tmcd_trim_save_as(tmcd_dir):
     w.mark_in()
     w.seek_frame(40)
     w.mark_out()
-    target = os.path.join(tmcd_dir, "motive_saved_as.mp4")
+    target = os.path.join(tmcd_dir, "tmcd_saved_as.mp4")
     w.pick_save_path = lambda default: target
     assert w.do_save_as()
     w.wait_for_export()
