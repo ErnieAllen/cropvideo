@@ -1,12 +1,12 @@
 # Crop Video 0.1
 
-Minimal video cropper modeled on Crop View.
+Minimal video cropper modeled on [Crop Image](https://github.com/ErnieAllen/cropimage).
 
 ![Crop Video preview](docs/preview.png)
 
 ## Features
 
-- **Crop** like Crop View: drag a selection or press `C`, hold Shift for a square crop, drag the
+- **Crop** like Crop Image: drag a selection or press `C`, hold Shift for a square crop, drag the
   handles, press Enter to apply (snapped to even pixels) or Esc to cancel.
 - **Rotate and flip**: rotate clockwise (`R`), counter-clockwise (`Shift+R` / `L`), flip horizontal (`H`).
   Rotation is baked into the pixels on export, with no leftover rotation tag.
